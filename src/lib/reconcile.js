@@ -9,12 +9,12 @@ import { latestCheckpoint } from './db';
  * For credit/loan (positive balance = my debt):
  *   expected_now = checkpoint + Σ(amount)
  */
-function signMultiplier(type) {
+export function signMultiplier(type) {
     if (type === 'credit' || type === 'loan')
         return 1;
     return -1;
 }
-function sumTxBase(txs) {
+export function sumTxBase(txs) {
     let s = 0;
     for (const t of txs) {
         if (t.exclude_from_totals)
@@ -23,48 +23,69 @@ function sumTxBase(txs) {
     }
     return s;
 }
-export async function reconcileAccount(account) {
-    const cp = await latestCheckpoint(account.source, account.id);
-    const toDate = new Date().toISOString().slice(0, 10);
-    if (!cp) {
+export function nextDay(isoDate) {
+    const d = new Date(isoDate + 'T00:00:00Z');
+    d.setUTCDate(d.getUTCDate() + 1);
+    return d.toISOString().slice(0, 10);
+}
+export function round2(n) {
+    return Math.round(n * 100) / 100;
+}
+/**
+ * Pure reconciliation math — no I/O. Given an account, its latest checkpoint,
+ * the transactions in the window, and the current balance, compute the drift.
+ */
+export function computeReconciliation(args) {
+    const { account, checkpoint, transactions, currentBalance, toDate } = args;
+    if (!checkpoint) {
         return {
             account,
             fromCheckpoint: null,
-            toBalance: account.currentBalance,
+            toBalance: currentBalance,
             toDate,
-            expected: account.currentBalance,
+            expected: currentBalance,
             drift: 0,
             txCount: 0,
             txSum: 0,
         };
     }
-    // Fetch transactions strictly after the checkpoint date through today
-    const startDate = nextDay(cp.date);
+    const txSum = sumTxBase(transactions);
+    const expected = checkpoint.balance + signMultiplier(account.type) * txSum;
+    const drift = round2(currentBalance - expected);
+    return {
+        account,
+        fromCheckpoint: checkpoint,
+        toBalance: currentBalance,
+        toDate,
+        expected: round2(expected),
+        drift,
+        txCount: transactions.length,
+        txSum: round2(txSum),
+    };
+}
+export async function reconcileAccount(account) {
+    const cp = await latestCheckpoint(account.source, account.id);
+    const toDate = new Date().toISOString().slice(0, 10);
+    if (!cp) {
+        return computeReconciliation({
+            account,
+            checkpoint: null,
+            transactions: [],
+            currentBalance: account.currentBalance,
+            toDate,
+        });
+    }
     const txs = await lm.fetchTransactions({
-        startDate,
+        startDate: nextDay(cp.date),
         endDate: toDate,
         assetId: account.source === 'asset' ? account.id : undefined,
         plaidAccountId: account.source === 'plaid' ? account.id : undefined,
     });
-    const txSum = sumTxBase(txs);
-    const expected = cp.balance + signMultiplier(account.type) * txSum;
-    const drift = round2(account.currentBalance - expected);
-    return {
+    return computeReconciliation({
         account,
-        fromCheckpoint: cp,
-        toBalance: account.currentBalance,
+        checkpoint: cp,
+        transactions: txs,
+        currentBalance: account.currentBalance,
         toDate,
-        expected: round2(expected),
-        drift,
-        txCount: txs.length,
-        txSum: round2(txSum),
-    };
-}
-function nextDay(isoDate) {
-    const d = new Date(isoDate + 'T00:00:00Z');
-    d.setUTCDate(d.getUTCDate() + 1);
-    return d.toISOString().slice(0, 10);
-}
-function round2(n) {
-    return Math.round(n * 100) / 100;
+    });
 }

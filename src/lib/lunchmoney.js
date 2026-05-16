@@ -18,6 +18,42 @@ async function api(path, params) {
         throw new Error(`LM ${res.status}: ${await res.text()}`);
     return res.json();
 }
+export function normalizeAsset(a, now) {
+    return {
+        source: 'asset',
+        id: a.id,
+        name: a.name,
+        displayName: a.display_name || a.name,
+        institution: a.institution_name || '',
+        type: a.type_name,
+        subtype: a.subtype_name,
+        currency: a.currency,
+        currentBalance: parseFloat(a.balance),
+        balanceAsOf: a.balance_as_of,
+        reconcilable: true,
+        status: a.closed_on ? 'closed' : 'active',
+        updatedAt: now,
+    };
+}
+export function normalizePlaidAccount(p, now) {
+    const balance = parseFloat(p.balance);
+    const isInvestmentZero = p.type === 'investment' && balance === 0;
+    return {
+        source: 'plaid',
+        id: p.id,
+        name: p.name,
+        displayName: p.display_name || p.name,
+        institution: p.institution_name || '',
+        type: p.type,
+        subtype: p.subtype,
+        currency: p.currency,
+        currentBalance: balance,
+        balanceAsOf: p.balance_last_update,
+        reconcilable: !isInvestmentZero,
+        status: p.status,
+        updatedAt: now,
+    };
+}
 export const lm = {
     me: () => api('/me'),
     async fetchAccounts() {
@@ -26,45 +62,10 @@ export const lm = {
             api('/plaid_accounts'),
         ]);
         const now = new Date().toISOString();
-        const out = [];
-        for (const a of assets.assets) {
-            out.push({
-                source: 'asset',
-                id: a.id,
-                name: a.name,
-                displayName: a.display_name || a.name,
-                institution: a.institution_name || '',
-                type: a.type_name,
-                subtype: a.subtype_name,
-                currency: a.currency,
-                currentBalance: parseFloat(a.balance),
-                balanceAsOf: a.balance_as_of,
-                reconcilable: true,
-                status: a.closed_on ? 'closed' : 'active',
-                updatedAt: now,
-            });
-        }
-        for (const p of plaid.plaid_accounts) {
-            const balance = parseFloat(p.balance);
-            // Wealthsimple investment subaccounts persistently report 0 — not reconcilable automatically
-            const isInvestmentZero = p.type === 'investment' && balance === 0;
-            out.push({
-                source: 'plaid',
-                id: p.id,
-                name: p.name,
-                displayName: p.display_name || p.name,
-                institution: p.institution_name || '',
-                type: p.type,
-                subtype: p.subtype,
-                currency: p.currency,
-                currentBalance: balance,
-                balanceAsOf: p.balance_last_update,
-                reconcilable: !isInvestmentZero,
-                status: p.status,
-                updatedAt: now,
-            });
-        }
-        return out;
+        return [
+            ...assets.assets.map((a) => normalizeAsset(a, now)),
+            ...plaid.plaid_accounts.map((p) => normalizePlaidAccount(p, now)),
+        ];
     },
     async fetchTransactions(opts) {
         const params = {

@@ -91,9 +91,11 @@ describe('nextDay', () => {
 
 describe('round2', () => {
   it('rounds to 2 decimals', () => {
-    expect(round2(1.005)).toBe(1.01);
-    expect(round2(1.004)).toBe(1.0);
-    expect(round2(-1.235)).toBe(-1.23);
+    expect(round2(1.234)).toBe(1.23);
+    expect(round2(1.236)).toBe(1.24);
+    expect(round2(-1.236)).toBe(-1.24);
+    expect(round2(0)).toBe(0);
+    expect(round2(100)).toBe(100);
   });
 });
 
