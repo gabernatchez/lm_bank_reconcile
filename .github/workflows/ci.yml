@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  test:
+    name: Lint, typecheck, test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+  build:
+    name: Build extension
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Package extension zip
+        run: |
+          cd dist
+          zip -r ../lm-bank-reconcile-${{ github.sha }}.zip .
+
+      - name: Upload unpacked dist
+        uses: actions/upload-artifact@v4
+        with:
+          name: lm-bank-reconcile-unpacked
+          path: dist/
+          if-no-files-found: error
+
+      - name: Upload zipped extension
+        uses: actions/upload-artifact@v4
+        with:
+          name: lm-bank-reconcile-zip
+          path: lm-bank-reconcile-${{ github.sha }}.zip
+          if-no-files-found: error
